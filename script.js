@@ -1069,7 +1069,7 @@ function triggerEmailLaunch() {
                 pdfFilename: getPDFFilename(),
                 excelFilename: getExcelFilename(),
                 cc: "gbabin@qiworks.com; mvancha@qiworks.com",
-                subject: `Material Request - Job ${jobNumFinal} - ${jobNameFinal}`,
+                subject: "QIW Manual Request",
                 body: bodyText
             };
             
@@ -1205,7 +1205,7 @@ function triggerEmailLaunch() {
                             const excelBase64Wrapped = wrapFunc(excelBase64);
                             
                             const ccList = "gbabin@qiworks.com; mvancha@qiworks.com";
-                            const subjectText = `Material Request - Job ${jobNumFinal} - ${jobNameFinal}`;
+                            const subjectText = "QIW Manual Request";
                             
                             // Construct EML MIME structure
                             const emlParts = [];
