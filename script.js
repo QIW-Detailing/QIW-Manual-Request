@@ -915,52 +915,112 @@ function generatePDFBlob() {
         });
 }
 
-// Helper for triggering file downloads on mobile and desktop
-function triggerDownload(blob, filename, useIframe = false) {
+// Helper for triggering file downloads on mobile and desktop (bypasses blob block on file:// mobile Safari/Chrome)
+function triggerDownload(blob, filename) {
+    if (isMobile) {
+        const file = new File([blob], filename, { type: blob.type });
+        // Attempt Web Share API first if supported
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+            navigator.share({
+                files: [file],
+                title: filename,
+                text: `Material Request Portal download: ${filename}`
+            }).catch(shareErr => {
+                console.warn("Mobile Share failed, falling back to data URL preview: ", shareErr);
+                fallbackMobileDownload(blob, filename);
+            });
+            return;
+        } else {
+            fallbackMobileDownload(blob, filename);
+            return;
+        }
+    }
+    
+    // Standard Desktop download
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = filename;
-    
-    if (useIframe && isMobile) {
-        // Use hidden iframe to download file to bypass mobile multiple-download block
-        const iframe = document.createElement('iframe');
-        iframe.style.display = 'none';
-        iframe.src = link.href;
-        document.body.appendChild(iframe);
-        setTimeout(() => {
-            document.body.removeChild(iframe);
-            URL.revokeObjectURL(link.href);
-        }, 2000);
-    } else {
-        // Standard anchor click
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => {
-            URL.revokeObjectURL(link.href);
-        }, 200);
-    }
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => {
+        URL.revokeObjectURL(link.href);
+    }, 1500);
+}
+
+// Fallback method for mobile when Web Share is blocked or running offline on file:// protocol
+function fallbackMobileDownload(blob, filename) {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+        const dataUrl = reader.result;
+        if (blob.type === 'application/pdf') {
+            // PDF: Open in new tab using iframe to bypass mobile browser block
+            const newTab = window.open();
+            if (newTab) {
+                newTab.document.write(`<iframe src="${dataUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                newTab.document.title = filename;
+            } else {
+                window.location.href = dataUrl;
+            }
+        } else {
+            // Excel/Binary: Trigger direct base64 data URL link click
+            const link = document.createElement('a');
+            link.href = dataUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    };
+    reader.readAsDataURL(blob);
 }
 
 // PDF Export Execution
 function downloadMaterialRequestPDF() {
+    const pdfFilename = getPDFFilename();
+    const excelFilename = getExcelFilename();
+    
+    if (isMobile) {
+        return generatePDFBlob()
+            .then(pdfBlob => {
+                const wb = generateFBOMWorkbook();
+                if (!wb) throw new Error("No items added yet to compile Excel.");
+                const excelBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+                const excelBlob = new Blob([excelBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                
+                const pdfFile = new File([pdfBlob], pdfFilename, { type: 'application/pdf' });
+                const excelFile = new File([excelBlob], excelFilename, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                
+                // If Web Share is supported on mobile, share both files at once!
+                if (navigator.share && navigator.canShare && navigator.canShare({ files: [pdfFile, excelFile] })) {
+                    return navigator.share({
+                        files: [pdfFile, excelFile],
+                        title: `${pdfFilename} & ${excelFilename}`,
+                        text: "Save your Manual Shop Drawing PDF and FBOM Excel sheet."
+                    });
+                } else {
+                    // Fallback to separate mobile previews/downloads
+                    fallbackMobileDownload(pdfBlob, pdfFilename);
+                    setTimeout(() => {
+                        fallbackMobileDownload(excelBlob, excelFilename);
+                    }, 400);
+                }
+            })
+            .catch(err => {
+                console.error("Mobile sequential download/share failure: ", err);
+            });
+    }
+    
+    // Desktop: Trigger both PDF and Excel downloads synchronously in the user gesture loop
     return generatePDFBlob()
         .then(pdfBlob => {
-            const pdfFilename = getPDFFilename();
-            
-            // Trigger PDF download using standard anchor click
-            triggerDownload(pdfBlob, pdfFilename, false);
-            
-            console.log("Material Request PDF generated successfully!");
-            
-            // Automatically download the FBOM Excel sheet (using iframe method to bypass mobile block)
-            setTimeout(() => {
-                downloadFBOMExcel(true);
-            }, 600);
+            triggerDownload(pdfBlob, pdfFilename);
+            downloadFBOMExcel();
+            console.log("Material Request PDF & FBOM Excel downloaded successfully!");
         })
         .catch(err => {
-            console.error("PDF generation failure: ", err);
-            alert("Encountered error generating PDF. Please ensure your browser supports modern rendering.");
+            console.error("PDF/Excel download failure: ", err);
+            alert("Encountered error generating files.");
         });
 }
 
@@ -1015,10 +1075,14 @@ function triggerEmailLaunch() {
     }
     
     let jobNameFinal = "Custom Job";
-    if (jobNumSelect && jobNumSelect !== "Custom") {
+    if (jobNumSelect === "Custom") {
+        jobNameFinal = document.getElementById("customJobName").value.trim() || "Custom Job";
+    } else if (jobNumSelect) {
         const matchingJob = projectsDatabase.find(j => j.number === jobNumSelect);
         jobNameFinal = matchingJob ? matchingJob.name : "-----";
     }
+    
+    const emailSubject = `${jobNameFinal}-${jobNumFinal}- Manual request`;
     
     const reqDate = document.getElementById("requestDate").value;
     const delDate = document.getElementById("deliveryDate").value;
@@ -1068,8 +1132,8 @@ function triggerEmailLaunch() {
                 excelBase64: excelBase64,
                 pdfFilename: getPDFFilename(),
                 excelFilename: getExcelFilename(),
-                cc: "gbabin@qiworks.com; mvancha@qiworks.com",
-                subject: "QIW Manual Request",
+                cc: "Manual@qiworks.com",
+                subject: emailSubject,
                 body: bodyText
             };
             
@@ -1109,36 +1173,50 @@ function triggerEmailLaunch() {
                     const wb = generateFBOMWorkbook();
                     if (!wb) throw new Error("No items");
                     const excelBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-                    const excelBlob = new Blob([excelBytes], { type: 'application/octet-stream' });
+                    const excelBlob = new Blob([excelBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                     
                     const pdfFile = new File([pdfBlob], pdfFilename, { type: 'application/pdf' });
-                    const excelFile = new File([excelBlob], excelFilename, { type: 'application/octet-stream' });
+                    const excelFile = new File([excelBlob], excelFilename, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                     
                     // On mobile, attempt direct sharing first (bypassing canShare which can return false false-positives on mobile Chrome)
                     if (isMobile && navigator.share) {
                         toggleLoadingState(false);
                         console.log("Mobile device detected. Attempting direct Web Share...");
                         
+                        // Temporarily override document title to force mobile email apps to use it as the subject
+                        const originalTitle = document.title;
+                        document.title = emailSubject;
+                        
                         return navigator.share({
                             files: [pdfFile, excelFile],
-                            title: `Material Request - Job ${jobNumFinal}`,
+                            title: emailSubject,
                             text: bodyText
+                        }).then(() => {
+                            // Restore original title
+                            document.title = originalTitle;
                         }).catch(shareErr => {
                             if (shareErr.name === 'AbortError' || shareErr.message === "Share canceled") {
                                 console.log("User cancelled sharing.");
+                                document.title = originalTitle;
                                 throw new Error("User cancelled sharing");
                             }
                             
                             // If sharing both files fails, try sharing only the PDF (highly compatible) and download Excel in background
                             console.warn("Sharing both files failed. Attempting PDF-only share...", shareErr);
-                            downloadFBOMExcel();
+                            triggerDownload(excelBlob, excelFilename, true);
                             
                             return navigator.share({
                                 files: [pdfFile],
-                                title: `Material Request - Job ${jobNumFinal}`,
+                                title: emailSubject,
                                 text: bodyText
+                            }).then(() => {
+                                document.title = originalTitle;
+                            }).catch(share2Err => {
+                                document.title = originalTitle;
+                                throw share2Err;
                             });
                         }).catch(pdfShareErr => {
+                            document.title = originalTitle;
                             if (pdfShareErr.message === "User cancelled sharing" || pdfShareErr.name === 'AbortError' || pdfShareErr.message === "Share canceled") {
                                 console.log("User cancelled PDF share.");
                                 throw new Error("User cancelled sharing");
@@ -1146,7 +1224,10 @@ function triggerEmailLaunch() {
                             
                             // If sharing completely fails on mobile Chrome/Safari, download both files natively
                             console.warn("Web Share completely failed on mobile. Downloading files directly...", pdfShareErr);
-                            downloadMaterialRequestPDF();
+                            fallbackMobileDownload(pdfBlob, pdfFilename);
+                            setTimeout(() => {
+                                fallbackMobileDownload(excelBlob, excelFilename);
+                            }, 400);
                             alert("Your browser does not support direct attachments. The Material Request PDF and FBOM Excel have been downloaded to your device.");
                         });
                     }
@@ -1155,7 +1236,7 @@ function triggerEmailLaunch() {
                         toggleLoadingState(false);
                         return navigator.share({
                             files: [pdfFile, excelFile],
-                            title: `Material Request - Job ${jobNumFinal}`,
+                            title: emailSubject,
                             text: bodyText
                         }).catch(shareErr => {
                             if (shareErr.name === 'AbortError') {
@@ -1204,8 +1285,8 @@ function triggerEmailLaunch() {
                             const pdfBase64Wrapped = wrapFunc(pdfBase64);
                             const excelBase64Wrapped = wrapFunc(excelBase64);
                             
-                            const ccList = "gbabin@qiworks.com; mvancha@qiworks.com";
-                            const subjectText = "QIW Manual Request";
+                            const ccList = "Manual@qiworks.com";
+                            const subjectText = emailSubject;
                             
                             // Construct EML MIME structure
                             const emlParts = [];
@@ -1385,9 +1466,9 @@ function generateFBOMWorkbook() {
             fbomShape = "BY";
             // For BY: shape should be BY and description/dimension should be exactly whatever they typed
         } else if (fbomShape === "QIW") {
-            fbomShape = "BY"; // "when they selct the QIW in the FBOM the shape shuold be BY and in discription it should be QIW- what ever they type"
-            const cleanDim = fbomDim.replace(/^QIW-?\s*/i, "").trim();
-            fbomDim = `QIW-${cleanDim}`;
+            fbomShape = "BY";
+            // Map shape to 'BY' and keep description exactly as entered (no QIW- prefix)
+            fbomDim = fbomDim.trim();
         } else if (fbomShape) {
             // Standard shapes: clean leading shape prefix from dimension to keep FBOM clean (e.g. if they typed "W8x10" under shape "W", write "8x10")
             const prefixRegex = new RegExp("^" + fbomShape + "\\s*-?\\s*", "i");
@@ -1444,7 +1525,7 @@ function generateFBOMWorkbook() {
 }
 
 // Generate SheetJS workbook matching the exact QIW FBOM structure and trigger download
-function downloadFBOMExcel(useIframeOnMobile = false) {
+function downloadFBOMExcel() {
     const wb = generateFBOMWorkbook();
     if (!wb) {
         alert("Cannot generate FBOM because no line items are added yet.");
@@ -1452,13 +1533,12 @@ function downloadFBOMExcel(useIframeOnMobile = false) {
     }
     const excelFilename = getExcelFilename();
     
-    if (useIframeOnMobile && isMobile) {
-        const excelBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-        const excelBlob = new Blob([excelBytes], { type: 'application/octet-stream' });
-        triggerDownload(excelBlob, excelFilename, true);
-    } else {
-        // Write and download the spreadsheet file
-        XLSX.writeFile(wb, excelFilename);
-    }
+    // Generate array buffer from SheetJS and wrap in a Blob with correct Excel MIME type
+    const excelBytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const excelBlob = new Blob([excelBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    
+    // Always trigger download using our robust, mobile-compatible triggerDownload function
+    triggerDownload(excelBlob, excelFilename);
+    
     console.log("FBOM Excel package compiled and downloaded successfully!");
 }
