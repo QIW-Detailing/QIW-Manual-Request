@@ -624,6 +624,10 @@ textarea:focus {
     width: 68px;
     flex-shrink: 0;
 }
+.builder-col-fraction {
+    width: 80px;
+    flex-shrink: 0;
+}
 .builder-col-finish {
     flex: 1.5 1 140px;
 }

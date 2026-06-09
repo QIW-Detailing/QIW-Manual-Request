@@ -403,7 +403,7 @@ function setupEventListeners() {
     });
 
     // Trigger forms validation on enter inside builder fields
-    const builderInputs = ["itemPcs", "itemDesc", "itemFeet", "itemInches", "itemFinish"];
+    const builderInputs = ["itemPcs", "itemDesc", "itemFeet", "itemInches", "itemFraction", "itemFinish"];
     builderInputs.forEach(id => {
         document.getElementById(id).addEventListener("keypress", (e) => {
             if (e.key === "Enter") {
@@ -548,6 +548,7 @@ function addItemFromBuilder() {
     const descInput = document.getElementById("itemDesc");
     const feetInput = document.getElementById("itemFeet");
     const inchesInput = document.getElementById("itemInches");
+    const fractionSelect = document.getElementById("itemFraction");
     const finishInput = document.getElementById("itemFinish");
     const applyFinishCheckbox = document.getElementById("applyFinishToAll");
     const topFinishInput = document.getElementById("productFinish");
@@ -557,6 +558,7 @@ function addItemFromBuilder() {
     const desc = descInput.value.trim();
     const feet = parseInt(feetInput.value) || 0;
     const inches = parseInt(inchesInput.value) || 0;
+    const fraction = fractionSelect.value;
     
     // Validate builder inputs
     if (!pcs || pcs < 1) {
@@ -645,6 +647,7 @@ function addItemFromBuilder() {
         desc: formattedDesc,
         feet: feet,
         inches: inches,
+        fraction: fraction,
         finish: finishVal,
         grade: gradeVal
     });
@@ -655,6 +658,7 @@ function addItemFromBuilder() {
     descInput.value = "";
     feetInput.value = "";
     inchesInput.value = "";
+    fractionSelect.value = "";
     if (!applyFinishCheckbox.checked) {
         finishInput.value = "";
         document.getElementById("customItemFinish").value = "";
@@ -699,9 +703,22 @@ function renderItemsList() {
         li.className = "item-list-row";
         
         // Formatted length label
-        const lenText = (item.feet > 0 || item.inches > 0) 
-            ? `${item.feet}'-${item.inches}"` 
-            : 'N/A';
+        let lenText = '';
+        if (item.feet > 0 || item.inches > 0 || item.fraction) {
+            if (item.feet > 0) {
+                lenText += `${item.feet}'`;
+            }
+            if (item.inches > 0 || item.fraction) {
+                if (item.feet > 0) lenText += '-';
+                lenText += `${item.inches}`;
+                if (item.fraction) {
+                    lenText += ` ${item.fraction}`;
+                }
+                lenText += '"';
+            }
+        } else {
+            lenText = 'N/A';
+        }
             
         li.innerHTML = `
             <span class="item-number">${index + 1}</span>
@@ -724,11 +741,20 @@ function renderPreviewTable() {
     // Render our added items
     lineItems.forEach((item, index) => {
         const tr = document.createElement("tr");
+        const ftVal = item.feet > 0 ? item.feet : '-';
+        let inVal = '-';
+        if (item.inches > 0 || item.fraction) {
+            inVal = item.inches > 0 ? item.inches.toString() : '';
+            if (item.fraction) {
+                inVal += (inVal ? ' ' : '') + item.fraction;
+            }
+        }
+        
         tr.innerHTML = `
             <td>${item.pcs}</td>
             <td class="col-desc-bottom">${item.desc}</td>
-            <td>${item.feet > 0 || item.inches > 0 ? item.feet : '-'}</td>
-            <td>${item.feet > 0 || item.inches > 0 ? item.inches : '-'}</td>
+            <td>${ftVal}</td>
+            <td>${inVal}</td>
             <td>${item.grade || '-'}</td>
             <td>${item.finish || '-'}</td>
             <td></td>
@@ -1482,10 +1508,21 @@ function generateFBOMWorkbook() {
             fbomDim = parsed.dimensions;
         }
         
-        // Format length string (e.g. 10'-6" or empty)
-        const lengthText = (item.feet > 0 || item.inches > 0)
-            ? `${item.feet}'-${item.inches}"`
-            : "";
+        // Format length string (e.g. 10'-6 1/2" or empty)
+        let lengthText = "";
+        if (item.feet > 0 || item.inches > 0 || item.fraction) {
+            if (item.feet > 0) {
+                lengthText += `${item.feet}'`;
+            }
+            if (item.inches > 0 || item.fraction) {
+                if (item.feet > 0) lengthText += '-';
+                lengthText += `${item.inches}`;
+                if (item.fraction) {
+                    lengthText += ` ${item.fraction}`;
+                }
+                lengthText += '"';
+            }
+        }
             
         // Get dynamic category
         const categorySelect = document.getElementById("categoryName").value;
