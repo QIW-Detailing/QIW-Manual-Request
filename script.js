@@ -283,6 +283,29 @@ function initializeDraftingCanvas() {
     }
 }
 
+// Dynamically restrict Delivery/Ship Date to be at least 48 hours after Request Date
+function updateMinDeliveryDate() {
+    const reqDateVal = document.getElementById("requestDate").value;
+    const delDateInput = document.getElementById("deliveryDate");
+    if (!reqDateVal) return;
+    
+    const reqDate = new Date(reqDateVal + 'T00:00:00'); // ensure local timezone parsing
+    const minDate = new Date(reqDate.getTime() + 48 * 60 * 60 * 1000); // add 48 hours (2 days)
+    
+    const yyyy = minDate.getFullYear();
+    const mm = String(minDate.getMonth() + 1).padStart(2, '0');
+    const dd = String(minDate.getDate()).padStart(2, '0');
+    const minDateStr = `${yyyy}-${mm}-${dd}`;
+    
+    delDateInput.min = minDateStr;
+    
+    // If the current delivery date is before the new minimum, adjust it to the minimum
+    if (delDateInput.value && delDateInput.value < minDateStr) {
+        delDateInput.value = minDateStr;
+        updateLivePreview();
+    }
+}
+
 // Initialize date inputs and other form fields
 function initializeFormDefaults() {
     // Set Request Date default to today (local system timezone)
@@ -293,6 +316,7 @@ function initializeFormDefaults() {
     const formattedToday = `${yyyy}-${mm}-${dd}`;
     
     document.getElementById("requestDate").value = formattedToday;
+    updateMinDeliveryDate();
     
     // Refresh table preview with empty default rows
     renderPreviewTable();
@@ -332,6 +356,8 @@ function setupEventListeners() {
     inputsToSync.forEach(id => {
         document.getElementById(id).addEventListener("input", updateLivePreview);
     });
+
+    document.getElementById("requestDate").addEventListener("input", updateMinDeliveryDate);
 
     // Job Selection Change Handler
     jobSelect.addEventListener("change", (e) => {
@@ -529,6 +555,21 @@ function validateForm() {
     if (!form.checkValidity()) {
         form.reportValidity();
         return false;
+    }
+    
+    // Extra validation: Delivery Date must be at least 48 hours after Request Date
+    const reqDateVal = document.getElementById("requestDate").value;
+    const delDateVal = document.getElementById("deliveryDate").value;
+    if (reqDateVal && delDateVal) {
+        const reqDate = new Date(reqDateVal + 'T00:00:00');
+        const delDate = new Date(delDateVal + 'T00:00:00');
+        const diffTime = delDate.getTime() - reqDate.getTime();
+        const diffHours = diffTime / (60 * 60 * 1000);
+        if (diffHours < 48) {
+            alert("Ship date can only be the minimum of 48 hrs from the request date if you need prior to that confirm in the shop.");
+            document.getElementById("deliveryDate").focus();
+            return false;
+        }
     }
     
     // Extra validation: Needs at least 1 line item
