@@ -1082,7 +1082,10 @@ function triggerEmailLaunch() {
         jobNameFinal = matchingJob ? matchingJob.name : "-----";
     }
     
-    const emailSubject = `${jobNameFinal}-${jobNumFinal}- Manual request`;
+    const categorySelect = document.getElementById("categoryName").value;
+    const categoryFinal = categorySelect === "Custom" ? (document.getElementById("customCategoryName").value.trim() || "Custom Category") : categorySelect;
+    const subcategoryFinal = document.getElementById("subcategoryName").value.trim();
+    const emailSubject = `${jobNumFinal} - ${jobNameFinal} - ${categoryFinal} - ${subcategoryFinal}`;
     
     const reqDate = document.getElementById("requestDate").value;
     const delDate = document.getElementById("deliveryDate").value;
@@ -1096,8 +1099,7 @@ function triggerEmailLaunch() {
     const location = document.querySelector('input[name="location"]:checked').value;
     
     // Compile clean plain-text body summary
-    let bodyText = `Quality Ironworks Operations Division,\n\n`;
-    bodyText += `A manual material request has been generated for Job #${jobNumFinal} (${jobNameFinal}).\n\n`;
+    let bodyText = `A manual material request has been generated for Job #${jobNumFinal} (${jobNameFinal}).\n\n`;
     bodyText += `SUMMARY:\n`;
     bodyText += `------------------------------------------\n`;
     bodyText += `* Request Date: ${formatPrintDate(reqDate)}\n`;
